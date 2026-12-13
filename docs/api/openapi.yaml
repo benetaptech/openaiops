@@ -428,6 +428,94 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /api/v1/admin/vmware/connections:
+    get:
+      operationId: s_handleVMwareConnectionList
+      summary: "GET /api/v1/admin/vmware/connections"
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      operationId: s_handleVMwareConnectionCreate
+      summary: "POST /api/v1/admin/vmware/connections"
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/admin/vmware/connections/test:
+    post:
+      operationId: s_handleVMwareConnectionTest
+      summary: "POST /api/v1/admin/vmware/connections/test"
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  "/api/v1/admin/vmware/connections/{id}":
+    delete:
+      operationId: s_handleVMwareConnectionDelete
+      summary: "DELETE /api/v1/admin/vmware/connections/{id}"
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+    put:
+      operationId: s_handleVMwareConnectionUpdate
+      summary: "PUT /api/v1/admin/vmware/connections/{id}"
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+  "/api/v1/admin/vmware/connections/{id}/sync":
+    post:
+      operationId: s_handleVMwareConnectionSync
+      summary: "POST /api/v1/admin/vmware/connections/{id}/sync"
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
   /api/v1/agent-dist/manifest:
     get:
       operationId: s_handleAgentDistManifest
@@ -7562,6 +7650,18 @@ paths:
     get:
       operationId: s_handleVMDiagnostics
       summary: "GET /api/v1/vm/diagnostics"
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/vmware/list:
+    get:
+      operationId: s_handleVMwareList
+      summary: "GET /api/v1/vmware/list"
       responses:
         '200':
           description: OK
