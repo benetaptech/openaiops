@@ -51,6 +51,7 @@ type Server struct {
 	logs         *logStore                // aggregated agent logs
 	hw           *hardwareStore           // latest Redfish snapshots per host (feeds hardware alerts)
 	hv           *hypervStore             // latest Hyper-V guest inventory per host (feeds VM alerts)
+	vmware       *vmwareStore             // latest VMware inventory per vCenter/ESXi connection
 	snmp         *snmpStore               // latest SNMP device snapshots per host (feeds SNMP alerts)
 	nf           *nfStore                 // per-host NetFlow window stats + baseline (feeds traffic-anomaly alerts)
 	ai           *aiManager               // AI inspection + diagnosis
@@ -106,6 +107,7 @@ func NewServer(store *Store, cfg *ConfigStore, notifier *Notifier, distDir strin
 		logs:         newLogStore(),
 		hw:           newHardwareStore(),
 		hv:           newHypervStore(),
+		vmware:       newVMwareStore(),
 		snmp:         newSNMPStore(),
 		nf:           newNFStore(),
 		ai:           newAIManager(cfg),
@@ -798,6 +800,14 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/hardware/{hostID}", s.handleDeleteHardware)
 	// Hyper-V 虚拟机: agent ingest (fingerprint-gated) + frontend query
 	mux.HandleFunc("POST /api/v1/agent/hyperv", s.handleAgentHyperV)
+	// VMware 纳管：连接管理走 /admin/ 前缀（routeAllowed 自动限管理员），清单只读给 viewer+
+	mux.HandleFunc("GET /api/v1/admin/vmware/connections", s.handleVMwareConnectionList)
+	mux.HandleFunc("POST /api/v1/admin/vmware/connections", s.handleVMwareConnectionCreate)
+	mux.HandleFunc("POST /api/v1/admin/vmware/connections/test", s.handleVMwareConnectionTest)
+	mux.HandleFunc("PUT /api/v1/admin/vmware/connections/{id}", s.handleVMwareConnectionUpdate)
+	mux.HandleFunc("DELETE /api/v1/admin/vmware/connections/{id}", s.handleVMwareConnectionDelete)
+	mux.HandleFunc("POST /api/v1/admin/vmware/connections/{id}/sync", s.handleVMwareConnectionSync)
+	mux.HandleFunc("GET /api/v1/vmware/list", s.handleVMwareList)
 	mux.HandleFunc("GET /api/v1/hyperv/list", s.handleHyperVList)
 	mux.HandleFunc("GET /api/v1/hyperv/events", s.handleHyperVEvents)
 	mux.HandleFunc("POST /api/v1/hyperv/cleanup-duplicates", s.handleCleanupHyperVDuplicates)

@@ -15,7 +15,7 @@ import (
 var classicAppJSModules = []string{
 	"core", "export", "duplicates", "overview", "hosts", "host-picker", "forecast", "agent-update",
 	"terminal", "desktop", "settings", "nav", "attachments", "sre", "host-inspect", "ai-assist",
-	"ops-actions", "apimon", "governance", "datasource", "sql-toolkit", "cicd", "hardware", "hyperv",
+	"ops-actions", "apimon", "governance", "datasource", "sql-toolkit", "cicd", "hardware", "hyperv", "vmware",
 	"containers", "k8s", "netflow", "snmp", "content-audit", "security-overview", "host-security",
 	"security-feeds", "web-security", "security-center", "scrape", "dash_charts", "dashboard", "init",
 }

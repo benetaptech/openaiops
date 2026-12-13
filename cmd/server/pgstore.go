@@ -575,6 +575,20 @@ func (p *pgStore) migrateBootstrap() error {
 			created_at TIMESTAMPTZ DEFAULT NOW()
 		);
 		CREATE INDEX IF NOT EXISTS idx_hyperv_events_host_time ON hyperv_events(host_id, created_at DESC);
+		-- VMware 纳管清单：每个 vCenter/ESXi 连接一份整快照（hosts + vms 存 JSONB）。
+		CREATE TABLE IF NOT EXISTS vmware_inventory (
+			connection_id   TEXT PRIMARY KEY,
+			connection_name TEXT,
+			conn_type       TEXT,
+			datacenter      TEXT,
+			host_count      INT DEFAULT 0,
+			vm_count        INT DEFAULT 0,
+			hosts           JSONB NOT NULL DEFAULT '[]'::jsonb,
+			snapshot        JSONB NOT NULL DEFAULT '[]'::jsonb,
+			last_error      TEXT,
+			updated_at      TIMESTAMPTZ DEFAULT NOW()
+		);
+		CREATE INDEX IF NOT EXISTS idx_vmware_inventory_name ON vmware_inventory(connection_name);
 		-- Docker/Podman 容器清单：每台主机一份（整份 containers 存 JSONB）。
 		CREATE TABLE IF NOT EXISTS container_inventory (
 			host_id         TEXT PRIMARY KEY,

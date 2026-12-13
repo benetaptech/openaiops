@@ -477,6 +477,7 @@ func main() {
 	go superviseLoop("vm-writer", server.vm.run)                                                          // optional VictoriaMetrics remote-write pump
 	go superviseLoop("agent-auto-update", func() { server.startAgentAutoUpdateScanner(5 * time.Minute) }) // 周期性扫描在线且版本落后的 agent 主动入队升级
 	go superviseLoop("cicd-watcher", func() { server.startCICDFailureWatcher(2 * time.Minute) })          // 勾了「失败告警 / 自动事件」的 CI/CD 连接：红流水线 → 告警 / SRE 事件
+	go superviseLoop("vmware-collector", server.runVMwareCollector)                                      // VMware 纳管：服务端轮询 vCenter / ESXi 清单（无需 Agent）
 	server.initForecastLearn()                                                                            // 预测台账对比实测 → 校准因子 + AI 自学习记忆
 	// 启动后自检持久化历史：内存里的 5 分钟环有 30 天，进程活着时会把「VM 里其实
 	// 没有数据」完全掩盖，直到下一次发版重启才暴露成「曲线只剩重启之后」。见

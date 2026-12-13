@@ -733,6 +733,7 @@ function switchView(view) {
   if (view === "cicd" && window._pageRenderers && window._pageRenderers.cicd) window._pageRenderers.cicd();
   if (view === "hardware" && window._pageRenderers && window._pageRenderers.hardware) window._pageRenderers.hardware();
   if (view === "hyperv" && window._pageRenderers && window._pageRenderers.hyperv) window._pageRenderers.hyperv();
+  if (view === "hyperv" && window._pageRenderers && window._pageRenderers.vmware) window._pageRenderers.vmware();
   if (view === "containers" && window._pageRenderers && window._pageRenderers.containers) window._pageRenderers.containers();
   else {
     const ctLog = document.getElementById("ctLogMask");

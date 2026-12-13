@@ -276,6 +276,9 @@ func encryptConfigSecrets(c *ServerConfig) {
 	for i := range c.MySQLConnections {
 		c.MySQLConnections[i].Password = encryptSecret(c.MySQLConnections[i].Password)
 	}
+	for i := range c.VMwareConnections {
+		c.VMwareConnections[i].Password = encryptSecret(c.VMwareConnections[i].Password)
+	}
 	c.Backup.Remote.SecretKey = encryptSecret(c.Backup.Remote.SecretKey)
 	c.Backup.Remote.AccessKey = encryptSecret(c.Backup.Remote.AccessKey)
 	// Cloud SMS / voice-call AK/SK (can send billable messages) and the speech
@@ -364,6 +367,9 @@ func decryptConfigSecrets(c *ServerConfig) int {
 	}
 	for i := range c.MySQLConnections {
 		c.MySQLConnections[i].Password = decryptSecret(c.MySQLConnections[i].Password)
+	}
+	for i := range c.VMwareConnections {
+		c.VMwareConnections[i].Password = decryptSecret(c.VMwareConnections[i].Password)
 	}
 	c.Backup.Remote.SecretKey = decryptSecret(c.Backup.Remote.SecretKey)
 	c.Backup.Remote.AccessKey = decryptSecret(c.Backup.Remote.AccessKey)

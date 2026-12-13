@@ -580,6 +580,10 @@ type ServerConfig struct {
 	// DataSources is the list of external observability data sources (Loki /
 	// Prometheus) operators connect for AI query, log search and alert queries.
 	DataSources []DataSource `json:"data_sources,omitempty"`
+	// VMwareConnections is the list of vCenter / standalone ESXi endpoints this
+	// server polls directly for VM inventory (no Agent needed). Passwords are
+	// encrypted at rest and masked on read.
+	VMwareConnections []VMwareConnection `json:"vmware_connections,omitempty"`
 	// CICDConnections are GitLab CI / GitHub Actions / Gitee Go integrations.
 	CICDConnections []CICDConnection `json:"cicd_connections,omitempty"`
 	// K8sClusters is the list of Kubernetes clusters the server talks to
@@ -1485,6 +1489,7 @@ func (cs *ConfigStore) Set(c ServerConfig) error {
 	c.MySQLConnections = cs.cfg.MySQLConnections     // passwords are masked in GET
 	c.CICDConnections = cs.cfg.CICDConnections       // SCM tokens are masked in GET
 	c.DataSources = cs.cfg.DataSources               // managed via /api/v1/datasources
+	c.VMwareConnections = cs.cfg.VMwareConnections   // passwords are masked in GET
 	c.SecurityFeeds = cs.cfg.SecurityFeeds           // managed via /api/v1/security/feeds/config
 	c.TrustCFConnectingIP = cs.cfg.TrustCFConnectingIP
 	cs.cfg = c
@@ -1549,6 +1554,11 @@ func (cs *ConfigStore) save() error {
 		conns := make([]MySQLConnection, len(c.MySQLConnections))
 		copy(conns, c.MySQLConnections)
 		c.MySQLConnections = conns
+	}
+	if len(c.VMwareConnections) > 0 {
+		conns := make([]VMwareConnection, len(c.VMwareConnections))
+		copy(conns, c.VMwareConnections)
+		c.VMwareConnections = conns
 	}
 	// API 业务监控的 headers/body 含引用类型（map/slice），必须深拷贝后再交给
 	// encryptConfigSecrets 加密，否则会就地污染内存中的明文实时配置。

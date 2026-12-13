@@ -975,6 +975,20 @@
           </div>
         </div>
         <div id="hypervPanel"></div>
+
+        <!-- VMware 虚拟机（vCenter / 独立 ESXi，服务端直连，无需 Agent） -->
+        <div class="vmw-block">
+          <div class="section-title">
+            <span data-i18n="vmware.title">VMware 虚拟机</span>
+            <span class="tag" data-i18n="vmware.desc">vCenter / vSphere ESXi 纳管 · 服务端直连采集 · 无需 Agent</span>
+            <div style="margin-left:auto; display:flex; gap:8px; align-items:center">
+              <select id="vmwConnSelect" class="vmw-select" aria-label="VMware 连接"><option value="">全部连接</option></select>
+              <button class="btn sm" id="vmwConnBtn" data-i18n="vmware.connections">连接管理</button>
+              <button class="btn sm" id="vmwSyncBtn" data-i18n="vmware.sync">立即同步</button>
+            </div>
+          </div>
+          <div id="vmwarePanel"></div>
+        </div>
       </section>
 
       <section class="view" id="view-containers">
