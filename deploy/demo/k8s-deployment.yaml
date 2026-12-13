@@ -1,0 +1,555 @@
+# =============================================================================
+# openaiops demo -> Kubernetes 单文件清单
+# 对应 deploy/demo/docker-compose.yml 中的 4 个服务：
+#   aiops-server / postgres / victoriametrics / aiops-agent
+#
+# 使用步骤：
+#   1. 按 deploy/demo/README.md 构建镜像，并让集群能拉到：
+#        aiops-server:v0.20.52-demo
+#        aiops-agent:v0.20.52-demo
+#      （tag 与你的实际构建版本不同时，只改下面 image 字段即可，无需改任何源码）
+#   2. 修改下面 Secret 里所有 CHANGE_ME_*：
+#        - POSTGRES_PASSWORD 与 AIOPS_POSTGRES_DSN 中的密码必须一致；
+#        - AIOPS_INSTALL_TOKEN 只写一次，server 与 agent 共用同一个 Secret key。
+#   3. 修改 ConfigMap 的 AIOPS_PUBLIC_URL，以及 Ingress 的 host，改成你的域名。
+#   4. kubectl apply -f k8s-deployment.yaml
+#   5. kubectl -n aiops-demo get pods,svc,ing
+#
+# 注意：
+#   - PVC 使用集群默认 StorageClass；若无默认 SC，请取消各 PVC 中 storageClassName 注释并指定。
+#   - Ingress 按 nginx-ingress 写。远程终端 / Agent 自动升级依赖 WebSocket + 长超时 +
+#     不缓冲请求体，annotations 已对齐 deploy/nginx-aiops.conf。
+#     刻意不使用 configuration-snippet：新版 ingress-nginx 默认禁用，且相关代理头
+#     （Host / X-Real-IP / X-Forwarded-* / Upgrade / Connection）由控制器模板默认设置。
+# =============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aiops-demo
+  labels:
+    app: aiops-demo
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aiops-demo-config
+  namespace: aiops-demo
+data:
+  TZ: "Asia/Shanghai"
+  AIOPS_VM_URL: "http://victoriametrics:8428"
+  AIOPS_PUBLIC_URL: "https://aiops.example.com"   # ← 改成 Ingress 对外域名
+  AIOPS_TRUST_PROXY: "true"                       # 反代后取 X-Real-IP / X-Forwarded-*
+  AIOPS_DEMO_ROLE: "operator"                     # operator / viewer / admin
+  AIOPS_DEMO_SEED: "1"                            # 0 可关闭模拟数据
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: aiops-demo-secrets
+  namespace: aiops-demo
+type: Opaque
+stringData:
+  POSTGRES_PASSWORD: "CHANGE_ME_strong_password"
+  AIOPS_POSTGRES_DSN: "postgres://aiops:CHANGE_ME_strong_password@postgres:5432/aiops?sslmode=disable"
+  AIOPS_SECRET_KEY: "CHANGE_ME_random_32bytes_hex"
+  AIOPS_INSTALL_TOKEN: "CHANGE_ME_random_install_token"
+  AIOPS_DEMO_USER: "demo"
+  AIOPS_DEMO_PASSWORD: "CHANGE_ME_demo_password"
+---
+# 服务端数据目录：对应 compose 的 ./data -> /app/data
+# 里面有 server_config.json、.demo_seed、.admin_initial_password、.install_token。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: aiops-server-data
+  namespace: aiops-demo
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 20Gi
+  # storageClassName: nfs-client
+---
+# VictoriaMetrics 数据目录：对应 compose 的 ./vm-data -> /vmdata
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: aiops-vm-data
+  namespace: aiops-demo
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 50Gi
+  # storageClassName: nfs-client
+---
+# Agent 自身状态目录：对应 compose 的 aiops-agent-data:/app/data
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: aiops-agent-data
+  namespace: aiops-demo
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  # storageClassName: nfs-client
+---
+# Headless Service：让 DSN 里的 postgres:5432 解析到 StatefulSet Pod。
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: aiops-demo
+  labels:
+    app: aiops-demo
+    component: postgres
+spec:
+  clusterIP: None
+  selector:
+    app: aiops-demo
+    component: postgres
+  ports:
+    - name: pg
+      port: 5432
+      targetPort: 5432
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: aiops-demo
+  labels:
+    app: aiops-demo
+    component: postgres
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: aiops-demo
+      component: postgres
+  template:
+    metadata:
+      labels:
+        app: aiops-demo
+        component: postgres
+    spec:
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        fsGroup: 999            # postgres 镜像内 postgres 用户 uid
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:pg18
+          imagePullPolicy: IfNotPresent
+          # 必须用 args（不是 command）：K8s 的 command 会覆盖镜像 ENTRYPOINT
+          # docker-entrypoint.sh，导致 PGDATA 不创建、initdb 不执行，报
+          # "could not access directory /var/lib/postgresql/18/docker"。
+          # args 只覆盖 CMD，与 compose 的 command 语义一致。
+          args:
+            - "postgres"
+            - "-c"
+            - "max_connections=250"
+            - "-c"
+            - "shared_buffers=256MB"
+          env:
+            - name: POSTGRES_USER
+              value: "aiops"
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: aiops-demo-secrets
+                  key: POSTGRES_PASSWORD
+            - name: POSTGRES_DB
+              value: "aiops"
+            - name: TZ
+              valueFrom:
+                configMapKeyRef:
+                  name: aiops-demo-config
+                  key: TZ
+          ports:
+            - name: pg
+              containerPort: 5432
+              protocol: TCP
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-U", "aiops", "-d", "aiops"]
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "aiops", "-d", "aiops"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "aiops", "-d", "aiops"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - /bin/sh
+                  - -c
+                  - |
+                    # 先给 Endpoints / kube-proxy 摘除留一点传播时间
+                    sleep 5
+                    # PreStop 以镜像默认用户(root)执行，主进程已由 entrypoint gosu 到 postgres；
+                    # pg_ctl 拒绝 root 运行，必须显式降权。
+                    gosu postgres pg_ctl -D "$PGDATA" -m fast -w stop
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql
+  volumeClaimTemplates:
+    - metadata:
+        name: pgdata
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 20Gi
+        # storageClassName: nfs-client
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: victoriametrics
+  namespace: aiops-demo
+  labels:
+    app: aiops-demo
+    component: victoriametrics
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate          # 单副本 + RWO PVC，滚动更新会争卷
+  selector:
+    matchLabels:
+      app: aiops-demo
+      component: victoriametrics
+  template:
+    metadata:
+      labels:
+        app: aiops-demo
+        component: victoriametrics
+    spec:
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: victoriametrics
+          image: victoriametrics/victoria-metrics:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - "-storageDataPath=/vmdata"
+            - "-retentionPeriod=3"
+            - "-httpListenAddr=:8428"
+          ports:
+            - name: http
+              containerPort: 8428
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - name: vmdata
+              mountPath: /vmdata
+      volumes:
+        - name: vmdata
+          persistentVolumeClaim:
+            claimName: aiops-vm-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: victoriametrics
+  namespace: aiops-demo
+  labels:
+    app: aiops-demo
+    component: victoriametrics
+spec:
+  type: ClusterIP
+  selector:
+    app: aiops-demo
+    component: victoriametrics
+  ports:
+    - name: http
+      port: 8428
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aiops-server
+  namespace: aiops-demo
+  labels:
+    app: aiops-demo
+    component: server
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate          # 单副本 + RWO PVC
+  selector:
+    matchLabels:
+      app: aiops-demo
+      component: server
+  template:
+    metadata:
+      labels:
+        app: aiops-demo
+        component: server
+    spec:
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        fsGroup: 10001
+      containers:
+        - name: aiops-server
+          image: aiops-server:v0.20.52-demo   # ← 改成你的实际 tag
+          imagePullPolicy: IfNotPresent
+          # Dockerfile 的 ENTRYPOINT/CMD 已包含 -addr :8529 -config /app/data/server_config.json
+          # -dist /app/dist，所以这里不再传 args，与 compose 行为一致。
+          env:
+            - name: TZ
+              valueFrom:
+                configMapKeyRef:
+                  name: aiops-demo-config
+                  key: TZ
+            - name: AIOPS_VM_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: aiops-demo-config
+                  key: AIOPS_VM_URL
+            - name: AIOPS_POSTGRES_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: aiops-demo-secrets
+                  key: AIOPS_POSTGRES_DSN
+            - name: AIOPS_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: aiops-demo-secrets
+                  key: AIOPS_SECRET_KEY
+            - name: AIOPS_INSTALL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: aiops-demo-secrets
+                  key: AIOPS_INSTALL_TOKEN
+            - name: AIOPS_TRUST_PROXY
+              valueFrom:
+                configMapKeyRef:
+                  name: aiops-demo-config
+                  key: AIOPS_TRUST_PROXY
+            - name: AIOPS_PUBLIC_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: aiops-demo-config
+                  key: AIOPS_PUBLIC_URL
+            - name: AIOPS_DEMO_USER
+              valueFrom:
+                secretKeyRef:
+                  name: aiops-demo-secrets
+                  key: AIOPS_DEMO_USER
+            - name: AIOPS_DEMO_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: aiops-demo-secrets
+                  key: AIOPS_DEMO_PASSWORD
+            - name: AIOPS_DEMO_ROLE
+              valueFrom:
+                configMapKeyRef:
+                  name: aiops-demo-config
+                  key: AIOPS_DEMO_ROLE
+            - name: AIOPS_DEMO_SEED
+              valueFrom:
+                configMapKeyRef:
+                  name: aiops-demo-config
+                  key: AIOPS_DEMO_SEED
+          ports:
+            - name: http
+              containerPort: 8529
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: aiops-server-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aiops-server
+  namespace: aiops-demo
+  labels:
+    app: aiops-demo
+    component: server
+spec:
+  type: ClusterIP
+  selector:
+    app: aiops-demo
+    component: server
+  ports:
+    - name: http
+      port: 8529
+      targetPort: http
+      protocol: TCP
+---
+# 样本主机：无 hostPath、无 privileged，保持与 compose 相同的降权策略。
+# compose 里同时设了 AIOPS_TOKEN 和 AIOPS_TOKEN_FILE；源码中 AIOPS_TOKEN 优先，
+# 因此 K8s 只用 Secret 注入 AIOPS_TOKEN，不再跨 Pod 共享 server 的 ./data。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aiops-agent
+  namespace: aiops-demo
+  labels:
+    app: aiops-demo
+    component: agent
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: aiops-demo
+      component: agent
+  template:
+    metadata:
+      labels:
+        app: aiops-demo
+        component: agent
+    spec:
+      hostname: aiops-demo-node
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        fsGroup: 10001       # 让 PVC / emptyDir 对 uid 10001 可写
+      containers:
+        - name: aiops-agent
+          image: aiops-agent:v0.20.52-demo   # ← 改成你的实际 tag
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: TZ
+              valueFrom:
+                configMapKeyRef:
+                  name: aiops-demo-config
+                  key: TZ
+            - name: AIOPS_SERVER
+              value: "http://aiops-server:8529"
+            - name: AIOPS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: aiops-demo-secrets
+                  key: AIOPS_INSTALL_TOKEN
+            - name: AIOPS_STATE_FILE
+              value: "/app/data/agent_state.json"
+            - name: AIOPS_CATEGORY
+              value: "Demo"
+            - name: AIOPS_MACHINE_ID
+              value: "aiops-demo-agent"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "SETUID", "SETGID", "FOWNER"]
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+            - name: tmp
+              mountPath: /tmp
+            - name: home
+              mountPath: /home/aiops
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: aiops-agent-data
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
+        - name: home
+          emptyDir:
+            medium: Memory
+            sizeLimit: 32Mi
+---
+# 对外入口。1Panel/OpenResty 的角色在这里由 Ingress 承担。
+# 若你已在集群外做了 HTTPS 反代，可以删除本 Ingress，直接把 8529 用 NodePort/LB 暴露。
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: aiops-demo
+  namespace: aiops-demo
+  labels:
+    app: aiops-demo
+    component: ingress
+  annotations:
+    kubernetes.io/ingress.class: nginx
+    # 与 deploy/nginx-aiops.conf 对齐：100MB 上传、24h 长连接、关闭缓冲。
+    nginx.ingress.kubernetes.io/proxy-body-size: "100m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "86400"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "86400"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+    # 不再使用 configuration-snippet：新版 ingress-nginx 默认禁用 snippet
+    # （allow-snippet-annotations=false，且 snippet 属于 Critical 风险级别）。
+    # Host / X-Real-IP / X-Forwarded-* / Upgrade / Connection 这些头
+    # ingress-nginx 的 nginx.tmpl 已默认设置，无需额外注解。
+spec:
+  ingressClassName: nginx
+  # 已有 TLS Secret 时取消下面 4 行注释（Secret 需与 Ingress 同命名空间）。
+  # tls:
+  #   - hosts:
+  #       - aiops.example.com
+  #     secretName: aiops-demo-tls
+  rules:
+    - host: aiops.example.com            # ← 改成你的域名，并与 AIOPS_PUBLIC_URL 一致
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: aiops-server
+                port:
+                  name: http
