@@ -443,11 +443,11 @@ metadata:
     component: ingress
   annotations:
     kubernetes.io/ingress.class: nginx
-    nginx.ingress.kubernetes.io/proxy-body-size: "100m"
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "86400"
-    nginx.ingress.kubernetes.io/proxy-send-timeout: "86400"
-    nginx.ingress.kubernetes.io/proxy-buffering: "off"
-    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-body-size: 100m
+    nginx.ingress.kubernetes.io/proxy-read-timeout: 86400
+    nginx.ingress.kubernetes.io/proxy-send-timeout: 86400
+    nginx.ingress.kubernetes.io/proxy-buffering: off
+    nginx.ingress.kubernetes.io/proxy-request-buffering: off
 spec:
   ingressClassName: nginx
   # 已有 TLS Secret 时取消下面 4 行注释（Secret 需与 Ingress 同命名空间）。
